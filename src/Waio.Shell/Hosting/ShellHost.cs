@@ -95,6 +95,8 @@ public sealed class ShellHost : IAsyncDisposable
         _tray.ExitRequested += () => ExitRequested?.Invoke();
         _tray.RelaunchElevatedRequested += OnRelaunchElevatedRequested;
         _tray.CheckUpdateRequested += () => _ = CheckUpdateFromTrayAsync();
+        _tray.RestartRequested += () => Restart(showSettings: false);
+        _context.RestartRequested += Restart;
         _tray.BalloonClicked += () => ShowSettings("general");
 
         // ADR-0025:功能(启动台的齿轮)请求直接打开设置窗口。ShowSettings 自己会切到 UI 线程,命令立即返回
@@ -197,6 +199,27 @@ public sealed class ShellHost : IAsyncDisposable
         _hud.Close();
         _logger.LogInformation("WAIO 已退出");
         _loggers.Dispose();
+    }
+
+    /// <summary>
+    /// 重启 WAIO:先以同样权限启动新实例(带 --relaunched,它会等本实例释放单实例守卫),再走正常退出流程
+    /// (卸钩子、停功能、关日志),而不是直接结束进程。必须在 UI 线程调用(托盘菜单、设置页按钮都是)。
+    /// </summary>
+    private void Restart(bool showSettings)
+    {
+        try
+        {
+            ElevationRelauncher.Relaunch(Environment.ProcessPath!, showSettings ? "--relaunched" : "--relaunched --autostart");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _logger.LogError(ex, "重启 WAIO 失败:新实例没能启动");
+            _ = _hud.ShowHudAsync("重启失败,详见日志");
+            return;
+        }
+
+        _logger.LogInformation("用户请求重启 WAIO,新实例已启动,本实例退出");
+        ExitRequested?.Invoke();
     }
 
     private void OnRelaunchElevatedRequested()

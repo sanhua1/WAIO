@@ -13,7 +13,7 @@ internal sealed class TrayIcon : IDisposable
 {
     private const string ClassName = "WAIO.TrayWindow";
     private const uint CallbackMessage = WmApp + 1;
-    private const uint OpenSettingsId = 1, ExitId = 2, RelaunchElevatedId = 3, CheckUpdateId = 4;
+    private const uint OpenSettingsId = 1, ExitId = 2, RelaunchElevatedId = 3, CheckUpdateId = 4, RestartId = 5;
 
     private readonly WndProc _wndProc; // 必须持有引用,否则委托被 GC 回收后窗口过程会崩溃
     private readonly uint _taskbarCreated;
@@ -45,11 +45,17 @@ internal sealed class TrayIcon : IDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error(), "注册托盘窗口类失败");
         }
 
-        _hwnd = CreateWindowExW(0, ClassName, "WAIO Tray", 0, 0, 0, 0, 0, HwndMessage, 0, instance, 0);
+        // 必须是(隐藏的)顶层窗口,不能用 HWND_MESSAGE 纯消息窗口:TaskbarCreated 是广播消息,
+        // 纯消息窗口收不到,资源管理器重启后图标就再也回不来。从不 ShowWindow,所以不会出现在屏幕和任务栏上。
+        _hwnd = CreateWindowExW(WsExToolWindow, ClassName, "WAIO Tray", 0, 0, 0, 0, 0, 0, 0, instance, 0);
         if (_hwnd == 0)
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "创建托盘消息窗口失败");
         }
+
+        // WAIO 常驻管理员权限,开着 UAC 时资源管理器是普通权限:UIPI 会拦下它发来的 TaskbarCreated 和托盘回调
+        ChangeWindowMessageFilterEx(_hwnd, _taskbarCreated, MsgfltAllow, 0);
+        ChangeWindowMessageFilterEx(_hwnd, CallbackMessage, MsgfltAllow, 0);
 
         AddIcon();
     }
@@ -59,6 +65,9 @@ internal sealed class TrayIcon : IDisposable
     public event Action? ExitRequested;
 
     public event Action? RelaunchElevatedRequested;
+
+    /// <summary>托盘菜单"重启 WAIO"(以当前同样的权限)。</summary>
+    public event Action? RestartRequested;
 
     /// <summary>托盘菜单"检查更新"。</summary>
     public event Action? CheckUpdateRequested;
@@ -188,6 +197,7 @@ internal sealed class TrayIcon : IDisposable
 
             AppendMenuW(menu, MfString, CheckUpdateId, "检查更新");
             AppendMenuW(menu, MfSeparator, 0, null);
+            AppendMenuW(menu, MfString, RestartId, "重启 WAIO");
             AppendMenuW(menu, MfString, ExitId, "退出 WAIO");
 
             GetCursorPos(out var point);
@@ -205,6 +215,9 @@ internal sealed class TrayIcon : IDisposable
                     break;
                 case CheckUpdateId:
                     CheckUpdateRequested?.Invoke();
+                    break;
+                case RestartId:
+                    RestartRequested?.Invoke();
                     break;
                 case ExitId:
                     ExitRequested?.Invoke();

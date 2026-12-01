@@ -248,11 +248,46 @@ public static class WindowChrome
             height));
     }
 
+    /// <summary>
+    /// 隐藏着的窗口 DPI 已经过期:窗口记着的 DPI 和它所在显示器现在的 DPI 不一样。
+    /// <para>
+    /// Windows 只给<b>可见</b>窗口发 WM_DPICHANGED。预先建好、隐藏着复用的面板,如果在隐藏期间系统缩放变了
+    /// (例如 200% → 150%),再显示时仍按旧 DPI 排版,字和控件整体偏大或偏小,而且显示出来也不会自己纠正。
+    /// 调用方在显示复用的窗口之前检查,过期就关掉重建。可见的窗口不算过期(系统会通知它)。
+    /// </para>
+    /// </summary>
+    public static bool IsDpiStale(Window window)
+    {
+        var hwnd = WindowNative.GetWindowHandle(window);
+        if (hwnd == 0 || IsWindowVisible(hwnd))
+        {
+            return false;
+        }
+
+        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor == 0 || GetDpiForMonitor(monitor, MdtEffectiveDpi, out var monitorDpi, out _) != 0)
+        {
+            return false;
+        }
+
+        var windowDpi = GetDpiForWindow(hwnd);
+        return windowDpi != 0 && windowDpi != monitorDpi;
+    }
+
     private static double GetScaleFactor(Window window)
     {
         var dpi = GetDpiForWindow(WindowNative.GetWindowHandle(window));
         return dpi / 96.0;
     }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const int MdtEffectiveDpi = 0;
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
 
     private const int SwShowNoActivate = 4;
     private const int SwShow = 5;

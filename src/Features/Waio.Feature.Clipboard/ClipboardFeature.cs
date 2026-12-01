@@ -159,6 +159,15 @@ public sealed class ClipboardFeature(IFeatureContext context) : IFeature
     {
         try
         {
+            if (_presenter is not null && _window is not null && Waio.UI.WindowChrome.IsDpiStale(_window))
+            {
+                // 隐藏期间系统缩放变了:窗口还按旧 DPI 排版(字会整体偏大/偏小),关掉重建
+                context.Logger.LogInformation("剪贴板:面板 DPI 已过期(系统缩放变过),重建窗口");
+                _window.Close();
+                _window = null;
+                _presenter = null;
+            }
+
             if (_presenter is null)
             {
                 _window = new ClipboardPanelWindow(context.Logger);

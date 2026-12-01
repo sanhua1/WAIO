@@ -99,6 +99,8 @@ internal sealed partial class GeneralPage : Page
         }
     }
 
+    private void OnRestart(object sender, RoutedEventArgs e) => _context.RequestRestart(showSettings: true);
+
     private void BuildRemoteDesktopCard() =>
         RemoteDesktopHost.Content = RemoteDesktopCard.Build(_context, XamlRoot, BuildRemoteDesktopCard);
 

@@ -14,8 +14,14 @@ internal static class TrayNative
     public const uint WmLButtonUp = 0x0202, WmRButtonUp = 0x0205, WmContextMenu = 0x007B, WmNull = 0;
     public const uint MfString = 0, MfSeparator = 0x800;
     public const uint TpmReturnCmd = 0x0100, TpmRightButton = 0x0002;
-    public const nint HwndMessage = -3;
     public const nint IdiApplication = 32512;
+    public const uint WsExToolWindow = 0x00000080;
+    public const uint MsgfltAllow = 1;
+
+    /// <summary>允许低权限进程(普通权限的资源管理器)给本窗口发指定消息(UIPI 默认会拦掉)。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint message, uint action, nint changeFilterStruct);
 
     public delegate nint WndProc(nint hwnd, uint message, nuint wParam, nint lParam);
 

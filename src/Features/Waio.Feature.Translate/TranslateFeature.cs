@@ -155,6 +155,14 @@ public sealed class TranslateFeature(IFeatureContext context) : IFeature
             return; // 已停用
         }
 
+        if (_window is not null && WindowChrome.IsDpiStale(_window))
+        {
+            // 隐藏期间系统缩放变了:窗口还按旧 DPI 排版(字会整体偏大/偏小),关掉重建
+            context.Logger.LogInformation("翻译:窗口 DPI 已过期(系统缩放变过),重建窗口");
+            _window.TearDown();
+            _window = null;
+        }
+
         if (_window is null)
         {
             _window = new TranslateWindow(_session, LoadSettings, settings => _ = SaveAsync(settings))

@@ -307,6 +307,12 @@ internal sealed class ShellContext(
     public bool TryRelaunchElevated() =>
         ElevationRelauncher.TryRelaunchElevated(Environment.ProcessPath!, "--relaunched");
 
+    /// <summary>界面(设置页)请求重启 WAIO;由 <see cref="ShellHost"/> 负责启动新实例并正常退出本实例。</summary>
+    public event Action<bool>? RestartRequested;
+
+    /// <param name="showSettings">新实例启动后是否打开设置窗口(从设置页点的重启 = 是)。</param>
+    public void RequestRestart(bool showSettings) => RestartRequested?.Invoke(showSettings);
+
     public bool IsAutostartInstalled() => autostart.IsInstalled();
 
     /// <summary>
