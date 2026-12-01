@@ -122,19 +122,41 @@ internal sealed partial class SqliteClipStore
         var items = new List<ClipItem>();
         while (reader.Read())
         {
+            var firstFile = reader.IsDBNull(9) ? null : ParseFirstFile((byte[])reader[9]);
             items.Add(new ClipItem(
                 reader.GetInt64(0),
-                (ClipKind)reader.GetInt32(1),
+                NormalizeKind(reader.GetInt32(1)),
                 reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetString(3),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
                 reader.GetInt64(6),
                 reader.GetInt64(7) != 0,
-                reader.GetInt64(8) != 0));
+                reader.GetInt64(8) != 0,
+                firstFile));
         }
 
         return items;
+    }
+
+    private static ClipKind NormalizeKind(int raw) => raw switch
+    {
+        (int)ClipKind.Image => ClipKind.Image,
+        (int)ClipKind.Files => ClipKind.Files,
+        _ => ClipKind.Text,
+    };
+
+    private static string? ParseFirstFile(byte[]? data)
+    {
+        if (data is null || data.Length == 0)
+        {
+            return null;
+        }
+
+        var nl = Array.IndexOf(data, (byte)'\n');
+        var len = nl >= 0 ? nl : data.Length;
+        var path = Encoding.UTF8.GetString(data, 0, len).Trim();
+        return path.Length == 0 ? null : path;
     }
 
     private static string EscapeLike(string term) =>

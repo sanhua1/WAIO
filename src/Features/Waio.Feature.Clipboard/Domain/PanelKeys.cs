@@ -8,6 +8,7 @@ internal enum PanelKey
     Enter,
     Escape,
     Space,
+    Tab,
     Backspace,
     Delete,
     P,
@@ -53,6 +54,8 @@ internal enum PanelActionKind
     /// <summary>从搜索框下移到列表,选中第一条(搜索框里按 ↓)。</summary>
     EnterList,
     ClearSearch,
+    NextFilter,
+    PreviousFilter,
     Close,
 
     /// <summary>吃掉这个键、什么都不做(例如按住空格的自动重复,不能漏给列表去触发"点击=粘贴")。</summary>
@@ -109,6 +112,9 @@ internal static class PanelKeys
             // explicit 搜索中:⏎ 只是"结束搜索"(保留结果),再按一次才粘贴
             PanelKey.Enter when explicitMode && ctx.SearchFocused => new(PanelActionKind.EndSearch),
             PanelKey.Enter => new(key.Shift ? PanelActionKind.PastePlain : PanelActionKind.Paste),
+
+            // Tab / Shift+Tab 切换类型筛选(无论焦点在列表还是搜索框)
+            PanelKey.Tab => new(key.Shift ? PanelActionKind.PreviousFilter : PanelActionKind.NextFilter),
 
             // Esc 逐层退出:预览 → 搜索结果 → 面板
             PanelKey.Escape when ctx.PreviewOpen => new(PanelActionKind.ClosePreview),

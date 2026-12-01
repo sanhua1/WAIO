@@ -25,6 +25,7 @@ public class PanelKeysTests
     [InlineData("Backspace")]
     [InlineData("Delete")]
     [InlineData("Escape")]
+    [InlineData("Tab")]
     [InlineData("Up")]
     [InlineData("Down")]
     public void 输入法组字期间_所有按键都交给输入法(string keyName)
@@ -214,6 +215,20 @@ public class PanelKeysTests
     {
         Assert.Equal(PanelActionKind.None, Act(K(PanelKey.Other), Explicit(searching: true)));
         Assert.Equal(PanelActionKind.None, Act(K(PanelKey.Other), Typing()));
+    }
+
+    // ---- Tab 切换类型 ----
+
+    [Fact]
+    public void Tab和ShiftTab_在列表和搜索框里都切换筛选类型()
+    {
+        foreach (var ctx in new[] { Explicit(), Explicit(searching: true), Explicit(searching: true, queryEmpty: false), Typing(), Typing(queryEmpty: false) })
+        {
+            Assert.Equal(PanelActionKind.NextFilter, Act(K(PanelKey.Tab), ctx));
+            Assert.Equal(PanelActionKind.PreviousFilter, Act(K(PanelKey.Tab, shift: true), ctx));
+        }
+
+        Assert.Equal(PanelActionKind.None, Act(K(PanelKey.Tab, ctrl: true), Explicit()));
     }
 }
 

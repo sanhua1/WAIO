@@ -126,3 +126,52 @@ public class DibImageTests
         Assert.Equal((640, 480), DibImage.SizeOf(MakeDib(640, 480, 32)));
     }
 }
+
+public class FileIconsTests
+{
+    [Fact]
+    public void 无透明通道位图_有掩码时扣掉透明区_无掩码时置不透明()
+    {
+        // 两像素:第 1 像素前景(掩码黑),第 2 像素透明(掩码白)
+        byte[] pixels = [10, 20, 30, 0, 40, 50, 60, 0];
+        byte[] mask = [0, 0, 0, 0, 255, 255, 255, 0];
+
+        FileIcons.FixAlpha(pixels, mask);
+
+        Assert.Equal([10, 20, 30, 255, 0, 0, 0, 0], pixels);
+
+        byte[] opaque = [10, 20, 30, 0];
+        FileIcons.FixAlpha(opaque);
+        Assert.Equal([10, 20, 30, 255], opaque);
+    }
+
+    [Fact]
+    public void 非预乘带透明通道位图_按alpha预乘()
+    {
+        byte[] pixels = [200, 100, 50, 128];
+
+        FileIcons.FixAlpha(pixels);
+
+        Assert.Equal(128, pixels[3]);
+        Assert.True(pixels[0] <= pixels[3] && pixels[1] <= pixels[3] && pixels[2] <= pixels[3]);
+    }
+
+    [Fact]
+    public async Task 系统文件图标_存在目录与不存在扩展名都能取到非空位图()
+    {
+        using var loader = new FileIconLoader();
+
+        var dir = await loader.LoadAsync(Path.GetTempPath(), 32);
+        Assert.True(dir.IsDirectory);
+        Assert.Equal("folder", dir.CacheKey);
+        Assert.NotNull(dir.Pixels);
+        Assert.True(dir.Pixels!.Width > 0 && dir.Pixels.Height > 0);
+        Assert.Equal(dir.Pixels.Width * dir.Pixels.Height * 4, dir.Pixels.Bgra.Length);
+
+        var missingPdf = await loader.LoadAsync(@"C:\nonexistent-waio-test\sample.pdf", 32);
+        Assert.False(missingPdf.IsDirectory);
+        Assert.Equal("ext:.pdf", missingPdf.CacheKey);
+        Assert.NotNull(missingPdf.Pixels);
+        Assert.True(missingPdf.Pixels!.Width > 0 && missingPdf.Pixels.Height > 0);
+    }
+}

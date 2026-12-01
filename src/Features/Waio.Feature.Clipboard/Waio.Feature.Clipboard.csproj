@@ -4,6 +4,8 @@
     <TargetFramework>$(WaioWinTfm)</TargetFramework>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- 通过 Shell COM 接口提取文件类型图标(Infrastructure/FileIcons.cs) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Waio.Feature.Clipboard.Tests" />

@@ -1,18 +1,15 @@
-using System.Runtime.InteropServices.WindowsRuntime;
-using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Waio.Feature.Launcher.Domain;
 using Waio.Feature.Launcher.Infrastructure;
-using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
 namespace Waio.Feature.Launcher.UI;
 
 /// <summary>
-/// 右侧预览框:上面是完整文件名、完整路径(选中项一变就立即更新),下面是内容——
-/// 文本显示开头,图片按预览框大小解码,其他显示系统类型名 + "没有预览"。规则在 <see cref="PreviewRules"/>,见 ADR-0028。
+/// 右侧预览框:上面是完整文件名、完整路径与元信息,下面是内容——
+/// 纯文本(含自动嗅探)、Word/PPT/Excel/RTF、压缩包、文件夹、WinRT PDF 多页渲染、图片按物理像素解码,
+/// .lnk 快捷方式自动跟随本机目标路径预览;其余显示系统类型名 + "没有预览"。见 ADR-0028 / ADR-0034。
+/// 图像与 PDF 渲染拆在 <c>.Preview.Media.cs</c>。
 /// </summary>
 internal sealed partial class LauncherWindow
 {
@@ -20,11 +17,13 @@ internal sealed partial class LauncherWindow
     private static readonly TimeSpan PreviewDelay = TimeSpan.FromMilliseconds(70);
 
     private const int PreviewIconDip = 64;
+    private const uint MaxPdfPages = 5;
 
+    private readonly Func<string, Task<string?>> _resolveLink;
     private bool _previewVisible = true;
     private string? _previewKey;
     private int _previewVersion;
-    private IRandomAccessStream? _previewStream;
+    private readonly List<IRandomAccessStream> _previewStreams = [];
 
     private void SetPreviewVisible(bool visible)
     {
@@ -76,15 +75,27 @@ internal sealed partial class LauncherWindow
 
     private void ResetPreviewBody()
     {
+        PreviewMeta.Visibility = Visibility.Collapsed;
+        PreviewMeta.Text = "";
         PreviewTextScroller.Visibility = Visibility.Collapsed;
+        PreviewTextScroller.HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled;
+        PreviewText.TextWrapping = TextWrapping.Wrap;
         PreviewText.Text = "";
+        PreviewCoverFrame.Visibility = Visibility.Collapsed;
+        PreviewCoverImage.Source = null;
+        PreviewPdfScroller.Visibility = Visibility.Collapsed;
+        PreviewPdfPages.Children.Clear();
         PreviewImage.Visibility = Visibility.Collapsed;
         PreviewImage.Source = null;
         PreviewNone.Visibility = Visibility.Collapsed;
         PreviewIcon.Source = null;
         PreviewGlyph.Visibility = Visibility.Visible;
-        _previewStream?.Dispose();
-        _previewStream = null;
+        foreach (var stream in _previewStreams)
+        {
+            stream.Dispose();
+        }
+
+        _previewStreams.Clear();
     }
 
     private async Task LoadPreviewAsync(LauncherItem item, int version)
@@ -105,112 +116,102 @@ internal sealed partial class LauncherWindow
             return;
         }
 
-        var isDirectory = item.Kind == LauncherItemKind.Folder;
-        var data = await Task.Run(() => FilePreviewLoader.Load(path, isDirectory));
+        var effectivePath = path;
+        var effectiveIsDir = item.Kind == LauncherItemKind.Folder;
+        string? shortcutPrefix = null;
+
+        if (!effectiveIsDir && path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            var target = await _resolveLink(path);
+            if (version != _previewVersion)
+            {
+                return;
+            }
+
+            if (target is not null)
+            {
+                var (exists, isDir) = await Task.Run(() =>
+                {
+                    var dir = Directory.Exists(target);
+                    return (dir || File.Exists(target), dir);
+                });
+                if (version != _previewVersion)
+                {
+                    return;
+                }
+
+                if (!exists)
+                {
+                    await ShowNoPreviewAsync(item, $"快捷方式 → {target}", "快捷方式指向的目标不存在", version);
+                    return;
+                }
+
+                effectivePath = target;
+                effectiveIsDir = isDir;
+                shortcutPrefix = $"快捷方式 → {target}";
+            }
+        }
+
+        var data = await Task.Run(() => FilePreviewLoader.Load(effectivePath, effectiveIsDir));
         if (version != _previewVersion)
         {
             return;
         }
 
         var type = data.Size >= 0 ? $"{data.TypeName} · {PreviewRules.FormatSize(data.Size)}" : data.TypeName;
+        var header = shortcutPrefix is null ? type : $"{shortcutPrefix}\n{type}";
+
         switch (data.Kind)
         {
             case PreviewKind.Text:
-                PreviewText.Text = data.Text!.Length == 0 ? "(空文件)" : data.Text;
-                PreviewTextScroller.ChangeView(null, 0, null, disableAnimation: true);
-                PreviewTextScroller.Visibility = Visibility.Visible;
+                ShowMeta(header);
+                ShowTextBody(data.Text!.Length == 0 ? "(空文件)" : data.Text, horizontalScroll: false);
                 break;
-            case PreviewKind.Image when await ShowImageAsync(path, version):
+            case PreviewKind.Word or PreviewKind.PowerPoint or PreviewKind.Excel or PreviewKind.Rtf or PreviewKind.Archive or PreviewKind.Folder:
+                ShowMeta(string.IsNullOrEmpty(data.MetaLine) ? header : $"{header} · {data.MetaLine}");
+                if (data.CoverImage is { Length: > 0 })
+                {
+                    await ShowCoverImageAsync(data.CoverImage, version);
+                }
+
+                if (version == _previewVersion)
+                {
+                    var fallback = data.Kind == PreviewKind.Folder ? "(空文件夹)" : "(没有可读内容)";
+                    ShowTextBody(string.IsNullOrEmpty(data.Text) ? fallback : data.Text, horizontalScroll: data.Kind == PreviewKind.Excel);
+                }
+
+                break;
+            case PreviewKind.Image when await ShowImageAsync(effectivePath, version):
+                ShowMeta(header);
                 break;
             case PreviewKind.Image:
-                await ShowNoPreviewAsync(item, type, "无法预览这张图片", version);
+                await ShowNoPreviewAsync(item, header, "无法预览这张图片", version);
+                break;
+            case PreviewKind.Pdf when await ShowPdfAsync(effectivePath, header, version):
+                break;
+            case PreviewKind.Pdf:
+                await ShowNoPreviewAsync(item, header, "无法预览此 PDF(可能受密码保护或已损坏)", version);
                 break;
             default:
-                await ShowNoPreviewAsync(item, type, "没有预览", version);
+                await ShowNoPreviewAsync(item, header, "没有预览", version);
                 break;
         }
     }
 
-    /// <summary>
-    /// 图片:先读尺寸,按预览框的物理像素大小解码(4K 屏上清楚,大图不占内存);小图不放大(按原始大小显示)。
-    /// 整个文件读进内存再解码:不占着文件,GIF 动画也能播放。
-    /// </summary>
-    private async Task<bool> ShowImageAsync(string path, int version)
+    private void ShowMeta(string text)
     {
-        try
-        {
-            var bytes = await File.ReadAllBytesAsync(path);
-            if (version != _previewVersion)
-            {
-                return true;
-            }
-
-            var stream = new InMemoryRandomAccessStream();
-            await stream.WriteAsync(bytes.AsBuffer());
-            stream.Seek(0);
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            int width = (int)decoder.OrientedPixelWidth, height = (int)decoder.OrientedPixelHeight;
-            var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
-            var fit = Math.Min(1.0, Math.Min(PreviewBody.ActualWidth * scale / width, PreviewBody.ActualHeight * scale / height));
-
-            stream.Seek(0);
-            var image = new BitmapImage();
-            if (fit is > 0 and < 1)
-            {
-                image.DecodePixelWidth = Math.Max(1, (int)Math.Round(width * fit));
-            }
-
-            await image.SetSourceAsync(stream);
-            if (version != _previewVersion)
-            {
-                stream.Dispose();
-                return true;
-            }
-
-            _previewStream = stream;
-            PreviewImage.MaxWidth = width / scale;
-            PreviewImage.MaxHeight = height / scale;
-            PreviewImage.Source = image;
-            PreviewImage.Visibility = Visibility.Visible;
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or ArgumentException)
-        {
-            _logger.LogDebug(ex, "启动台预览图片失败:{Path}", path);
-            return false;
-        }
+        PreviewMeta.Text = text;
+        PreviewMeta.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async Task ShowNoPreviewAsync(LauncherItem item, string type, string note, int version)
+    private void ShowTextBody(string text, bool horizontalScroll)
     {
-        PreviewGlyph.Glyph = LauncherRow.GlyphFor(item.Kind);
-        PreviewType.Text = type;
-        PreviewNoneText.Text = note;
-        PreviewNoneText.Visibility = note.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        PreviewNone.Visibility = Visibility.Visible;
-        if (!item.HasShellIcon)
-        {
-            return;
-        }
-
-        var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
-        var pixels = await _loadIcon(item.Target, (int)Math.Round(PreviewIconDip * scale));
-        if (pixels is not null && version == _previewVersion)
-        {
-            PreviewIcon.Source = await ToBitmapAsync(pixels);
-            PreviewGlyph.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private static async Task<WriteableBitmap> ToBitmapAsync(IconPixels pixels)
-    {
-        var bitmap = new WriteableBitmap(pixels.Width, pixels.Height);
-        using (var stream = bitmap.PixelBuffer.AsStream())
-        {
-            await stream.WriteAsync(pixels.Bgra);
-        }
-
-        bitmap.Invalidate();
-        return bitmap;
+        PreviewTextScroller.HorizontalScrollBarVisibility = horizontalScroll
+            ? Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Auto
+            : Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled;
+        PreviewText.TextWrapping = horizontalScroll ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        PreviewText.Text = text;
+        PreviewTextScroller.ChangeView(0, 0, null, disableAnimation: true);
+        PreviewTextScroller.Visibility = Visibility.Visible;
     }
 }

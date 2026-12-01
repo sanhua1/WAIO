@@ -3,12 +3,20 @@ using Waio.Feature.Launcher.Domain;
 
 namespace Waio.Feature.Launcher.Infrastructure;
 
-/// <summary>预览框要显示的文字内容(在后台线程读好,UI 线程只负责显示)。</summary>
+/// <summary>预览框要显示的数据(在后台线程读好,UI 线程只负责显示)。</summary>
 /// <param name="TypeName">系统的文件类型名("文本文档""PNG 文件")。</param>
-/// <param name="Text">文本预览的内容;不是文本或读不出来为 null。</param>
-internal sealed record FilePreviewData(PreviewKind Kind, string TypeName, long Size, string? Text);
+/// <param name="Text">文本或结构化预览内容;不适用或读不出来为 null。</param>
+/// <param name="MetaLine">可选的附加摘要(如"共 12 页""3 个工作表""共 28 项")。</param>
+/// <param name="CoverImage">可选的文档内嵌封面缩略图字节(如 .docx / .pptx 的 docProps/thumbnail)。</param>
+internal sealed record FilePreviewData(
+    PreviewKind Kind,
+    string TypeName,
+    long Size,
+    string? Text,
+    string? MetaLine = null,
+    byte[]? CoverImage = null);
 
-/// <summary>读预览用的数据:类型、大小、文本开头。只读,共享打开(别的程序正在写的日志也能看)。</summary>
+/// <summary>读预览用的数据:类型、大小、纯文本/自动嗅探、Office 文档、压缩包与文件夹清单。全部共享只读打开。</summary>
 internal static class FilePreviewLoader
 {
     /// <summary>文本最多显示这么多行(TextBlock 太长会卡)。</summary>
@@ -19,24 +27,49 @@ internal static class FilePreviewLoader
         var typeName = TypeName(path, isDirectory);
         if (isDirectory)
         {
-            return new FilePreviewData(PreviewKind.None, typeName, -1, null);
+            var folder = ArchiveAndFolderPreviewReader.ReadFolder(path);
+            return folder is null
+                ? new FilePreviewData(PreviewKind.None, typeName, -1, null)
+                : new FilePreviewData(PreviewKind.Folder, typeName, -1, folder.Text, folder.MetaLine);
         }
 
         var size = TryLength(path);
         var kind = PreviewRules.KindOf(path);
-        if (kind == PreviewKind.Image && size > PreviewRules.MaxImageBytes)
+        return kind switch
         {
-            kind = PreviewKind.None;
+            PreviewKind.Image => new FilePreviewData(size <= PreviewRules.MaxImageBytes ? PreviewKind.Image : PreviewKind.None, typeName, size, null),
+            PreviewKind.Pdf => new FilePreviewData(size <= PreviewRules.MaxPdfBytes ? PreviewKind.Pdf : PreviewKind.None, typeName, size, null),
+            PreviewKind.Text => LoadText(path, typeName, size, probe: false),
+            PreviewKind.ProbeText => LoadText(path, typeName, size, probe: true),
+            PreviewKind.Word => LoadStructured(path, PreviewKind.Word, typeName, size, PreviewRules.MaxOfficeBytes, OfficePreviewReader.ReadDocx),
+            PreviewKind.PowerPoint => LoadStructured(path, PreviewKind.PowerPoint, typeName, size, PreviewRules.MaxOfficeBytes, OfficePreviewReader.ReadPptx),
+            PreviewKind.Excel => LoadStructured(path, PreviewKind.Excel, typeName, size, PreviewRules.MaxOfficeBytes, OfficePreviewReader.ReadExcel),
+            PreviewKind.Rtf => LoadStructured(path, PreviewKind.Rtf, typeName, size, PreviewRules.MaxOfficeBytes, OfficePreviewReader.ReadRtf),
+            PreviewKind.Archive => LoadStructured(path, PreviewKind.Archive, typeName, size, PreviewRules.MaxArchiveBytes, ArchiveAndFolderPreviewReader.ReadArchive),
+            _ => new FilePreviewData(PreviewKind.None, typeName, size, null),
+        };
+    }
+
+    private static FilePreviewData LoadStructured(
+        string path, PreviewKind kind, string typeName, long size, long maxBytes, Func<string, StructuredPreview?> read)
+    {
+        if (size < 0 || size > maxBytes)
+        {
+            return new FilePreviewData(PreviewKind.None, typeName, size, null);
         }
 
-        string? text = null;
-        if (kind == PreviewKind.Text)
-        {
-            text = ReadText(path);
-            kind = text is null ? PreviewKind.None : PreviewKind.Text;
-        }
+        var result = read(path);
+        return result is null
+            ? new FilePreviewData(PreviewKind.None, typeName, size, null)
+            : new FilePreviewData(kind, typeName, size, result.Text, result.MetaLine, result.CoverImage);
+    }
 
-        return new FilePreviewData(kind, typeName, size, text);
+    private static FilePreviewData LoadText(string path, string typeName, long size, bool probe)
+    {
+        var text = ReadText(path, probe);
+        return text is null
+            ? new FilePreviewData(PreviewKind.None, typeName, size, null)
+            : new FilePreviewData(PreviewKind.Text, typeName, size, text);
     }
 
     private static long TryLength(string path)
@@ -51,34 +84,25 @@ internal static class FilePreviewLoader
         }
     }
 
-    private static string? ReadText(string path)
+    private static string? ReadText(string path, bool probe)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OfficePreviewReader.OpenShared(path);
             var buffer = new byte[PreviewRules.MaxTextBytes];
             var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            return PreviewRules.Decode(buffer.AsSpan(0, read)) is { } text ? FirstLines(text) : null;
+            var sampleLen = Math.Min(read, PreviewRules.ProbeBytes);
+            if (probe && !PreviewRules.LooksLikeText(buffer.AsSpan(0, sampleLen)))
+            {
+                return null;
+            }
+
+            return PreviewRules.Decode(buffer.AsSpan(0, read)) is { } text ? PreviewFormatters.Truncate(text, MaxLines) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
         }
-    }
-
-    private static string FirstLines(string text)
-    {
-        var index = -1;
-        for (var line = 0; line < MaxLines; line++)
-        {
-            index = text.IndexOf('\n', index + 1);
-            if (index < 0)
-            {
-                return text;
-            }
-        }
-
-        return text[..index];
     }
 
     /// <summary>系统的文件类型名(按扩展名查注册表,不碰磁盘);查不到用"XXX 文件"。</summary>
@@ -108,7 +132,7 @@ internal static class FilePreviewLoader
     private struct ShFileInfo
     {
         public nint Icon;
-        public int IconIndex;
+        public int Index;
         public uint Attributes;
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]

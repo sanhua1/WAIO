@@ -39,7 +39,8 @@
         </Grid.Resources>
 
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="44" />
+            <RowDefinition Height="32" />
             <RowDefinition Height="1" />
             <RowDefinition Height="*" />
             <RowDefinition Height="1" />
@@ -77,12 +78,20 @@
             </Border>
         </Grid>
 
-        <Rectangle Grid.Row="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <!-- 类型筛选标签(全部 / 文本 / 图片 / 文件,Tab 切换或鼠标点击) -->
+        <Grid Grid.Row="1" Padding="12,0,12,6">
+            <StackPanel x:Name="FilterTabs" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
+            <Border Style="{StaticResource KeyCap}" HorizontalAlignment="Right">
+                <TextBlock Text="Tab" Style="{StaticResource KeyCapText}" />
+            </Border>
+        </Grid>
+
+        <Rectangle Grid.Row="2" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
         <!-- 列表:自绘的行,焦点在这里时上下键选择 -->
         <ScrollViewer
             x:Name="Scroller"
-            Grid.Row="2"
+            Grid.Row="3"
             Padding="6"
             IsTabStop="True"
             UseSystemFocusVisuals="False"
@@ -140,22 +149,31 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <!-- 类型图标;图片条目加载完换成缩略图 -->
-                                <Border
-                                    Width="28"
-                                    Height="28"
-                                    CornerRadius="5"
-                                    VerticalAlignment="Center"
-                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                    <Grid>
+                                <!-- 图标区:文本显示字形徽章,图片显示圆角缩略图,文件显示通透的系统类型图标 -->
+                                <Grid Width="28" Height="28" VerticalAlignment="Center">
+                                    <Border
+                                        CornerRadius="5"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        Visibility="{x:Bind BadgeVisibility, Mode=OneWay}">
                                         <FontIcon
                                             Glyph="{x:Bind KindGlyph}"
                                             FontSize="13"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            Visibility="{x:Bind IconVisibility, Mode=OneWay}" />
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Border>
+                                    <Border
+                                        CornerRadius="5"
+                                        Visibility="{x:Bind ThumbnailVisibility, Mode=OneWay}">
                                         <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
-                                    </Grid>
-                                </Border>
+                                    </Border>
+                                    <Image
+                                        Width="24"
+                                        Height="24"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Source="{x:Bind FileIcon, Mode=OneWay}"
+                                        Stretch="Uniform"
+                                        Visibility="{x:Bind FileIconVisibility, Mode=OneWay}" />
+                                </Grid>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                                     <TextBlock
@@ -195,7 +213,7 @@
 
         <StackPanel
             x:Name="EmptyText"
-            Grid.Row="2"
+            Grid.Row="3"
             Spacing="10"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
@@ -207,7 +225,7 @@
         <!-- 预览:占满列表区域 -->
         <ScrollViewer
             x:Name="PreviewHost"
-            Grid.Row="2"
+            Grid.Row="3"
             Padding="16,12"
             IsTabStop="True"
             UseSystemFocusVisuals="False"
@@ -221,10 +239,10 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Rectangle Grid.Row="3" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <Rectangle Grid.Row="4" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
         <!-- 底部:左边状态,右边最常用的两个键 -->
-        <Grid Grid.Row="4" Padding="16,0,12,0">
+        <Grid Grid.Row="5" Padding="16,0,12,0">
             <TextBlock x:Name="StatusText" Style="{StaticResource HintText}" />
             <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
                 <TextBlock Text="粘贴" Style="{StaticResource HintText}" />

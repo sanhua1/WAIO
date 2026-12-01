@@ -153,6 +153,26 @@ internal static unsafe class ShellNative
         }
     }
 
+    /// <summary>只读解析 .lnk 快捷方式指向的本机目标路径(不执行目标);解析不到或不是本机路径返回 null。必须在 STA 线程调用。</summary>
+    public static string? ResolveLinkTarget(string lnkPath)
+    {
+        var item = ItemFromParsingName(lnkPath);
+        if (item == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var target = StringProperty(item, LinkTargetParsingPath)?.Trim();
+            return Domain.PreviewRules.IsSafeShortcutTarget(target) ? target : null;
+        }
+        finally
+        {
+            Release(ref item);
+        }
+    }
+
     /// <summary>取图标位图(HBITMAP,调用方负责 DeleteObject);失败返回 0。</summary>
     public static nint IconBitmap(nint item, int size)
     {

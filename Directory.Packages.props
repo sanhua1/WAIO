@@ -16,6 +16,9 @@
     <PackageVersion Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <!-- 截图识别文字(ADR-0019):跑 PP-OCRv5 模型(CPU)。只有 Waio.Feature.Screenshot 引用 -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.31.1" />
+    <!-- 启动台纯托管预览(ADR-0034):Excel(.xls/.xlsx/.xlsb)与多格式压缩包。只有 Waio.Feature.Launcher 引用 -->
+    <PackageVersion Include="ExcelDataReader" Version="3.9.0" />
+    <PackageVersion Include="SharpCompress" Version="1.0.0" />
 
     <!-- 测试 -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />

@@ -40,13 +40,53 @@ public class ClipTextTests
 public class ClipContentsTests
 {
     [Fact]
-    public void 类型判断_文件优先_有富文本算富文本_只有图片算图片()
+    public void 类型判断_归为三类_文件优先_富文本归入文本_只有图片算图片()
     {
         Assert.Equal(ClipKind.Files, ClipContents.KindOf(new ClipboardContent { Files = [@"C:\a.txt"], Text = "x" }));
-        Assert.Equal(ClipKind.RichText, ClipContents.KindOf(new ClipboardContent { Text = "x", Rtf = [1] }));
-        Assert.Equal(ClipKind.RichText, ClipContents.KindOf(new ClipboardContent { Text = "x", Html = [1] }));
+        Assert.Equal(ClipKind.Text, ClipContents.KindOf(new ClipboardContent { Text = "x", Rtf = [1] }));
+        Assert.Equal(ClipKind.Text, ClipContents.KindOf(new ClipboardContent { Text = "x", Html = [1] }));
         Assert.Equal(ClipKind.Text, ClipContents.KindOf(ClipboardContent.FromText("x")));
         Assert.Equal(ClipKind.Image, ClipContents.KindOf(new ClipboardContent { Image = [1, 2, 3] }));
+    }
+
+    [Fact]
+    public void 筛选标签_按全部文本图片文件循环()
+    {
+        Assert.Equal(ClipFilter.Text, ClipFilter.All.Cycle(forward: true));
+        Assert.Equal(ClipFilter.Image, ClipFilter.Text.Cycle(forward: true));
+        Assert.Equal(ClipFilter.Files, ClipFilter.Image.Cycle(forward: true));
+        Assert.Equal(ClipFilter.All, ClipFilter.Files.Cycle(forward: true));
+        Assert.Equal(ClipFilter.Files, ClipFilter.All.Cycle(forward: false));
+        Assert.Equal(ClipFilter.Image, ClipFilter.Files.Cycle(forward: false));
+        Assert.Null(ClipFilter.All.ToKind());
+        Assert.Equal(ClipKind.Text, ClipFilter.Text.ToKind());
+        Assert.Equal(ClipKind.Image, ClipFilter.Image.ToKind());
+        Assert.Equal(ClipKind.Files, ClipFilter.Files.ToKind());
+    }
+
+    [Fact]
+    public void 文件图标缓存键_普通文件按扩展名_程序按路径_文件夹共用()
+    {
+        Assert.Equal("ext:.pdf", FileIconInfo.CacheKey(@"C:\a\report.PDF", isDirectory: false));
+        Assert.Equal("ext:.pdf", FileIconInfo.CacheKey(@"D:\b\other.pdf", isDirectory: false));
+        Assert.Equal("folder", FileIconInfo.CacheKey(@"C:\Docs", isDirectory: true));
+        Assert.Equal("folder", FileIconInfo.CacheKey(@"C:\Docs\", isDirectory: false));
+        Assert.NotEqual(
+            FileIconInfo.CacheKey(@"C:\App1\tool.exe", isDirectory: false),
+            FileIconInfo.CacheKey(@"C:\App2\other.exe", isDirectory: false));
+    }
+
+    [Fact]
+    public void 文件回退字形_按扩展名区分常见类型()
+    {
+        Assert.Equal("\uE8B7", FileIconInfo.FallbackGlyph(@"C:\Docs", isDirectory: true));
+        Assert.Equal("\uE91B", FileIconInfo.FallbackGlyph(@"C:\a.png"));
+        Assert.Equal("\uE8B2", FileIconInfo.FallbackGlyph(@"C:\a.mp4"));
+        Assert.Equal("\uE8D6", FileIconInfo.FallbackGlyph(@"C:\a.mp3"));
+        Assert.Equal("\uE7B8", FileIconInfo.FallbackGlyph(@"C:\a.zip"));
+        Assert.Equal("\uE943", FileIconInfo.FallbackGlyph(@"C:\a.cs"));
+        Assert.Equal("\uE756", FileIconInfo.FallbackGlyph(@"C:\a.exe"));
+        Assert.Equal("\uE8A5", FileIconInfo.FallbackGlyph(@"C:\a.pdf"));
     }
 
     [Fact]

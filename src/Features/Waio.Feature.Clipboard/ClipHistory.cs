@@ -86,17 +86,20 @@ internal sealed class ClipHistory(IClipStore store, Func<ClipboardSettings> sett
         return new RecordResult(RecordOutcome.Added, id);
     }
 
-    /// <summary>列表(<paramref name="query"/> 为空)或搜索结果:多个词都要出现,不区分大小写。</summary>
-    public IReadOnlyList<ClipItem> Load(string? query = null)
+    /// <summary>列表(<paramref name="query"/> 为空)或搜索结果:多个词都要出现,不区分大小写;可按类型筛选。</summary>
+    public IReadOnlyList<ClipItem> Load(string? query = null, ClipKind? kind = null)
     {
         var terms = (query ?? "").ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return terms.Length == 0 ? store.List(ListLimit) : store.Search(terms, ListLimit);
+        return terms.Length == 0 ? store.List(ListLimit, kind) : store.Search(terms, ListLimit, kind);
     }
 
     public ClipboardContent? Content(long id) => store.LoadContent(id);
 
     /// <summary>只读图片数据(DIB),列表缩略图用。</summary>
     public byte[]? Image(long id) => store.LoadImage(id);
+
+    /// <summary>只读文件条目的首个路径(blob 兜底用)。</summary>
+    public string? FirstFile(long id) => store.LoadFirstFile(id);
 
     /// <summary>粘贴后移到最前。</summary>
     public void MarkUsed(long id) => store.Touch(id, clock.GetUtcNow());

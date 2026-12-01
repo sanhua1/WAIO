@@ -92,7 +92,8 @@ public sealed class ClipHistoryTests : IDisposable
         Assert.Equal(RecordOutcome.Added, result.Outcome);
         var items = _history.Load();
         var only = Assert.Single(items);
-        Assert.Equal(ClipKind.RichText, only.Kind);
+        Assert.Equal(ClipKind.Text, only.Kind);
+        Assert.Equal([1, 2, 3], _history.Content(only.Id)!.Rtf);
     }
 
     [Fact]
@@ -108,7 +109,7 @@ public sealed class ClipHistoryTests : IDisposable
         Assert.Equal(first.Id, result.Id);
         var only = Assert.Single(_history.Load());
         Assert.True(only.IsPinned);
-        Assert.Equal(ClipKind.Text, only.Kind); // 还是原来的版本,没有被富文本版本取代
+        Assert.Null(_history.Content(only.Id)!.Rtf); // 还是原来的版本,没有被富文本版本取代
     }
 
     [Fact]
@@ -264,6 +265,70 @@ public sealed class ClipHistoryTests : IDisposable
         Copy("今天的会议纪要");
 
         Assert.Single(Summaries("会议"));
+    }
+
+    [Fact]
+    public void 按类型筛选_列表与搜索只返回对应类型_含固定条目隔离()
+    {
+        var pinnedText = Copy("report text").Id!.Value;
+        _history.SetPinned(pinnedText, true);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Copy(new ClipboardContent { Text = "rich report", Rtf = [1] });
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Copy(new ClipboardContent { Image = [1, 2, 3] });
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Copy(ClipboardContent.FromFiles([@"C:\docs\report.pdf", @"C:\docs\other.txt"]));
+
+        Assert.Equal(4, _history.Load().Count);
+        Assert.Equal(2, _history.Load(kind: ClipKind.Text).Count);
+        Assert.All(_history.Load(kind: ClipKind.Text), i => Assert.Equal(ClipKind.Text, i.Kind));
+
+        var images = _history.Load(kind: ClipKind.Image);
+        Assert.Equal(ClipKind.Image, Assert.Single(images).Kind);
+
+        var files = _history.Load(kind: ClipKind.Files);
+        var fileItem = Assert.Single(files);
+        Assert.Equal(ClipKind.Files, fileItem.Kind);
+        Assert.Equal(@"C:\docs\report.pdf", fileItem.FirstFile);
+
+        // 搜索 + 类型组合:同样包含 "report",按文件筛选不返回文本
+        Assert.Equal(["report.pdf 等 2 个文件"], _history.Load("report", ClipKind.Files).Select(i => i.Summary));
+        Assert.Equal(2, _history.Load("report", ClipKind.Text).Count);
+        Assert.Empty(_history.Load("report", ClipKind.Image));
+    }
+
+    [Fact]
+    public void 旧库里的富文本记录_打开时自动归入文本()
+    {
+        var legacyDir = Path.Combine(_dir, "legacy");
+        using (var store = SqliteClipStore.Open(legacyDir, NullLogger.Instance))
+        {
+            var h = new ClipHistory(store, () => _settings, _clock);
+            h.Record(new ClipboardChange(new ClipboardContent { Text = "legacy rich", Rtf = [1, 2] }, "word"));
+        }
+
+        // 模拟老版本写入的 kind = 1(原 ClipKind.RichText)
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(legacyDir, "history.sqlite")};Pooling=False"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE clip SET kind = 1";
+            cmd.ExecuteNonQuery();
+        }
+
+        using var reopened = SqliteClipStore.Open(legacyDir, NullLogger.Instance);
+        var only = Assert.Single(reopened.List(10, ClipKind.Text));
+        Assert.Equal(ClipKind.Text, only.Kind);
+        Assert.Equal("legacy rich", only.Summary);
+    }
+
+    [Fact]
+    public void 超长文件列表存成blob时_仍可通过FirstFile兜底取首路径()
+    {
+        var many = Enumerable.Range(0, 2500).Select(i => $@"C:\very\long\folder\name\file_{i:D4}.docx").ToArray();
+        var id = Copy(ClipboardContent.FromFiles(many)).Id!.Value;
+
+        Assert.Equal(many[0], _history.FirstFile(id));
     }
 
     // ---- 固定、使用、删除、清空 ----

@@ -58,8 +58,8 @@ internal sealed class ClipboardSettingsView
                 "面板里的按键",
                 SettingsUi.Lines(
                     "↑↓ 选择,⏎ 粘贴,⇧⏎ 粘贴纯文本,Ctrl+1~9 快速粘贴第几条",
-                    "空格 预览,Ctrl+P 固定,Del 删除",
-                    "Ctrl+F 搜索,Esc 关闭")),
+                    "Tab 切换类型(全部 / 文本 / 图片 / 文件),空格 预览",
+                    "Ctrl+P 固定,Del 删除,Ctrl+F 搜索,Esc 关闭")),
             SettingsUi.Card(
                 "弹出位置",
                 SettingsUi.Lines(

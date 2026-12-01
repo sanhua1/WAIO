@@ -31,11 +31,11 @@ internal interface IClipStore : IDisposable
     /// <summary>最近使用的 <paramref name="count"/> 条,按最后使用时间从新到旧。</summary>
     IReadOnlyList<RecentClip> Recent(int count);
 
-    /// <summary>列表用:所有固定的 + 最近使用的 <paramref name="limit"/> 条未固定的。顺序不保证(由 PickerState 排)。</summary>
-    IReadOnlyList<ClipItem> List(int limit);
+    /// <summary>列表用:所有固定的 + 最近使用的 <paramref name="limit"/> 条未固定的。可按类型筛选;顺序不保证(由 PickerState 排)。</summary>
+    IReadOnlyList<ClipItem> List(int limit, ClipKind? kind = null);
 
-    /// <summary>所有词都出现在文字/路径里(不区分大小写)。<paramref name="lowerTerms"/> 已是小写。</summary>
-    IReadOnlyList<ClipItem> Search(IReadOnlyList<string> lowerTerms, int limit);
+    /// <summary>所有词都出现在文字/路径里(不区分大小写)。<paramref name="lowerTerms"/> 已是小写;可按类型筛选。</summary>
+    IReadOnlyList<ClipItem> Search(IReadOnlyList<string> lowerTerms, int limit, ClipKind? kind = null);
 
     ClipItem? Get(long id);
 
@@ -44,6 +44,9 @@ internal interface IClipStore : IDisposable
 
     /// <summary>只读图片数据(DIB),给列表缩略图用;没有图片或数据已丢失返回 null。</summary>
     byte[]? LoadImage(long id);
+
+    /// <summary>只读文件条目的首个路径(用于文件列表过大存成 blob 时的图标兜底);没有则返回 null。</summary>
+    string? LoadFirstFile(long id);
 
     void Touch(long id, DateTimeOffset at);
 

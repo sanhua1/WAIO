@@ -250,9 +250,10 @@
 
         <Rectangle x:Name="PreviewDivider" Grid.Column="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-        <!-- 预览:第一行完整文件名,第二行完整路径,下面是内容(文本 / 图片 / 类型 + 没有预览) -->
+        <!-- 预览:完整文件名、完整路径、元信息行,下面是内容(文本/表格/文档/PDF/图片/没有预览) -->
         <Grid x:Name="PreviewPane" Grid.Column="2" Padding="16,12,16,12" RowSpacing="4">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -297,19 +298,47 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Border>
 
-            <Grid x:Name="PreviewBody" Grid.Row="2" Margin="0,10,0,0">
+            <TextBlock
+                x:Name="PreviewMeta"
+                Grid.Row="2"
+                FontSize="11"
+                TextWrapping="Wrap"
+                MaxLines="3"
+                TextTrimming="CharacterEllipsis"
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Visibility="Collapsed" />
+
+            <Grid x:Name="PreviewBody" Grid.Row="3" Margin="0,8,0,0">
                 <ScrollViewer
                     x:Name="PreviewTextScroller"
                     IsTabStop="False"
                     VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled"
                     Visibility="Collapsed">
-                    <TextBlock
-                        x:Name="PreviewText"
-                        FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
-                        FontSize="12"
-                        TextWrapping="Wrap"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Spacing="10">
+                        <Border
+                            x:Name="PreviewCoverFrame"
+                            CornerRadius="6"
+                            HorizontalAlignment="Left"
+                            Visibility="Collapsed">
+                            <Image x:Name="PreviewCoverImage" Stretch="Uniform" MaxHeight="180" />
+                        </Border>
+                        <TextBlock
+                            x:Name="PreviewText"
+                            FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                            FontSize="12"
+                            TextWrapping="Wrap"
+                            IsTextSelectionEnabled="True"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer
+                    x:Name="PreviewPdfScroller"
+                    IsTabStop="False"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled"
+                    Visibility="Collapsed">
+                    <StackPanel x:Name="PreviewPdfPages" Spacing="10" />
                 </ScrollViewer>
                 <Image
                     x:Name="PreviewImage"

@@ -84,6 +84,7 @@ internal sealed partial class ClipboardPanelWindow
             VirtualKey.Enter => PanelKey.Enter,
             VirtualKey.Escape => PanelKey.Escape,
             VirtualKey.Space => PanelKey.Space,
+            VirtualKey.Tab => PanelKey.Tab,
             VirtualKey.Back => PanelKey.Backspace,
             VirtualKey.Delete => PanelKey.Delete,
             VirtualKey.P => PanelKey.P,

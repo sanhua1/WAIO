@@ -27,6 +27,7 @@ internal sealed class PanelPresenter(
     private static readonly KeyChord PasteChord = KeyChord.Parse("ctrl+v");
 
     private readonly PickerState _state = new();
+    private ClipFilter _filter = ClipFilter.All;
     private string _query = "";
     private bool _searchFocused;
     private bool _composing;
@@ -48,6 +49,8 @@ internal sealed class PanelPresenter(
         _target = focus.Foreground();
         // 取位置和加载列表同时进行;位置用的是弹出前记下的原窗口
         var locating = placement.LocateAsync(_target, options);
+        _filter = ClipFilter.All;
+        _state.SetFilter(_filter);
         _query = "";
         _previewId = null;
         _composing = false;
@@ -111,6 +114,27 @@ internal sealed class PanelPresenter(
     /// <summary>列表缩略图用:后台读出图片数据(DIB)。</summary>
     public Task<byte[]?> LoadImageAsync(long id) => Task.Run(() => history.Image(id));
 
+    /// <summary>文件图标兜底用:文件列表存成 blob 时后台读出首个路径。</summary>
+    public Task<string?> LoadFirstFileAsync(long id) => Task.Run(() => history.FirstFile(id));
+
+    /// <summary>切换顶部类型筛选标签(Tab / Shift+Tab 或鼠标点击)。</summary>
+    public Task SelectFilterAsync(ClipFilter filter)
+    {
+        if (_filter == filter)
+        {
+            return Task.CompletedTask;
+        }
+
+        _filter = filter;
+        if (_previewId is not null)
+        {
+            ClosePreview();
+        }
+
+        _state.SetFilter(filter);
+        return ReloadAsync(keepSelection: false);
+    }
+
     public async Task ExecuteAsync(PanelAction action)
     {
         switch (action.Kind)
@@ -161,6 +185,12 @@ internal sealed class PanelPresenter(
                 break;
             case PanelActionKind.ClearSearch:
                 await ClearSearchAsync();
+                break;
+            case PanelActionKind.NextFilter:
+                await SelectFilterAsync(_filter.Cycle(forward: true));
+                break;
+            case PanelActionKind.PreviousFilter:
+                await SelectFilterAsync(_filter.Cycle(forward: false));
                 break;
             case PanelActionKind.Close:
                 Hide();
@@ -320,12 +350,14 @@ internal sealed class PanelPresenter(
     {
         var version = Interlocked.Increment(ref _version);
         var query = _query;
-        var items = await Task.Run(() => history.Load(query));
+        var filter = _filter;
+        var items = await Task.Run(() => history.Load(query, filter.ToKind()));
         if (version != _version)
         {
             return; // 期间又发起了更新的加载,这次的结果已过时
         }
 
+        _state.SetFilter(filter);
         _state.SetItems(items, keepSelection);
         view.Render(_state);
     }

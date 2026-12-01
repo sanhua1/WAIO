@@ -19,7 +19,8 @@ internal sealed partial class SqliteClipStore : IClipStore
 
     private const string Columns = """
         id, kind, summary, source, created_at, last_used_at, byte_size, pinned,
-        EXISTS(SELECT 1 FROM clip_data d WHERE d.clip_id = clip.id AND d.format = 'image')
+        EXISTS(SELECT 1 FROM clip_data d WHERE d.clip_id = clip.id AND d.format = 'image'),
+        CASE WHEN kind = 3 THEN (SELECT d.data FROM clip_data d WHERE d.clip_id = clip.id AND d.format = 'files') END
         """;
 
     private readonly object _gate = new();
@@ -78,6 +79,7 @@ internal sealed partial class SqliteClipStore : IClipStore
                     content_key TEXT,
                     search_text TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS clip_last_used ON clip(last_used_at DESC);
+                CREATE INDEX IF NOT EXISTS clip_kind_last_used ON clip(kind, last_used_at DESC);
                 CREATE INDEX IF NOT EXISTS clip_exact ON clip(exact_hash);
                 CREATE TABLE IF NOT EXISTS clip_data(
                     clip_id INTEGER NOT NULL REFERENCES clip(id) ON DELETE CASCADE,
@@ -86,6 +88,7 @@ internal sealed partial class SqliteClipStore : IClipStore
                     data BLOB,
                     blob TEXT,
                     PRIMARY KEY(clip_id, format));
+                UPDATE clip SET kind = 0 WHERE kind = 1;
                 """);
             return new SqliteClipStore(connection, blobs);
         }
@@ -162,33 +165,51 @@ internal sealed partial class SqliteClipStore : IClipStore
         }
     }
 
-    public IReadOnlyList<ClipItem> List(int limit)
+    public IReadOnlyList<ClipItem> List(int limit, ClipKind? kind = null)
     {
         lock (_gate)
         {
-            using var command = Command($"""
-                SELECT {Columns} FROM clip
-                WHERE pinned = 1 OR id IN (SELECT id FROM clip WHERE pinned = 0 ORDER BY last_used_at DESC, id DESC LIMIT $n)
-                """);
+            var sql = kind is null
+                ? $"""
+                  SELECT {Columns} FROM clip
+                  WHERE pinned = 1 OR id IN (SELECT id FROM clip WHERE pinned = 0 ORDER BY last_used_at DESC, id DESC LIMIT $n)
+                  """
+                : $"""
+                  SELECT {Columns} FROM clip
+                  WHERE (pinned = 1 AND kind = $kind)
+                     OR id IN (SELECT id FROM clip WHERE pinned = 0 AND kind = $kind ORDER BY last_used_at DESC, id DESC LIMIT $n)
+                  """;
+            using var command = Command(sql);
             command.Parameters.AddWithValue("$n", limit);
+            if (kind is { } k)
+            {
+                command.Parameters.AddWithValue("$kind", (int)k);
+            }
+
             return ReadItems(command);
         }
     }
 
-    public IReadOnlyList<ClipItem> Search(IReadOnlyList<string> lowerTerms, int limit)
+    public IReadOnlyList<ClipItem> Search(IReadOnlyList<string> lowerTerms, int limit, ClipKind? kind = null)
     {
         if (lowerTerms.Count == 0)
         {
-            return List(limit);
+            return List(limit, kind);
         }
 
         lock (_gate)
         {
-            var where = string.Join(" AND ", lowerTerms.Select((_, i) => $"search_text LIKE $t{i} ESCAPE '\\'"));
+            var termsWhere = string.Join(" AND ", lowerTerms.Select((_, i) => $"search_text LIKE $t{i} ESCAPE '\\'"));
+            var where = kind is null ? termsWhere : $"kind = $kind AND {termsWhere}";
             using var command = Command($"SELECT {Columns} FROM clip WHERE {where} ORDER BY last_used_at DESC, id DESC LIMIT $n");
             for (var i = 0; i < lowerTerms.Count; i++)
             {
                 command.Parameters.AddWithValue($"$t{i}", "%" + EscapeLike(lowerTerms[i]) + "%");
+            }
+
+            if (kind is { } k)
+            {
+                command.Parameters.AddWithValue("$kind", (int)k);
             }
 
             command.Parameters.AddWithValue("$n", limit);
@@ -252,6 +273,23 @@ internal sealed partial class SqliteClipStore : IClipStore
             }
 
             return reader.IsDBNull(0) ? ReadBlob(reader.GetString(1)) : (byte[])reader[0];
+        }
+    }
+
+    public string? LoadFirstFile(long id)
+    {
+        lock (_gate)
+        {
+            using var command = Command("SELECT data, blob FROM clip_data WHERE clip_id = $id AND format = 'files'");
+            command.Parameters.AddWithValue("$id", id);
+            using var reader = command.ExecuteReader();
+            if (!reader.Read())
+            {
+                return null;
+            }
+
+            var bytes = reader.IsDBNull(0) ? ReadBlob(reader.GetString(1)) : (byte[])reader[0];
+            return ParseFirstFile(bytes);
         }
     }
 

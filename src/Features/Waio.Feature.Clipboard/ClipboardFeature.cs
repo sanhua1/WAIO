@@ -28,8 +28,8 @@ public sealed class ClipboardFeature(IFeatureContext context) : IFeature
         "剪贴板",
         """
         复制过的东西都记下来,随时找回再粘贴:
-        按 Win+V 弹出历史,打字或 Ctrl+F 搜索,⏎ 粘贴到正在输入的位置
-        记录文字、富文本、图片和文件路径;常用的内容可以固定,不会被清理
+        按 Win+V 弹出历史,打字或 Ctrl+F 搜索,Tab 切换类型,⏎ 粘贴到正在输入的位置
+        归类记录文本、图片和文件;常用的内容可以固定,不会被清理
         空格预览,Ctrl+数字键 快速粘贴前几条
         """,
         "", // Segoe Fluent Icons: Copy
@@ -45,6 +45,7 @@ public sealed class ClipboardFeature(IFeatureContext context) : IFeature
     private ClipboardSettings _settings = new();
     private SqliteClipStore? _store;
     private ClipHistory? _history;
+    private FileIconLoader? _fileIcons;
     private Channel<ClipboardChange>? _queue;
     private Task? _consumer;
     private IDisposable? _registration;
@@ -59,6 +60,7 @@ public sealed class ClipboardFeature(IFeatureContext context) : IFeature
         _settings = context.Settings.Get<ClipboardSettings>();
         _store = SqliteClipStore.Open(context.Storage.DataDirectory, context.Logger);
         _history = new ClipHistory(_store, () => _settings, TimeProvider.System);
+        _fileIcons = new FileIconLoader();
         context.Clipboard.RespectExclusionFormats = _settings.RespectExclusionFormats;
 
         _queue = Channel.CreateUnbounded<ClipboardChange>(new UnboundedChannelOptions { SingleReader = true });
@@ -91,6 +93,8 @@ public sealed class ClipboardFeature(IFeatureContext context) : IFeature
             _presenter = null;
         });
 
+        _fileIcons?.Dispose();
+        _fileIcons = null;
         _store?.Dispose();
         _store = null;
     }
@@ -170,7 +174,7 @@ public sealed class ClipboardFeature(IFeatureContext context) : IFeature
 
             if (_presenter is null)
             {
-                _window = new ClipboardPanelWindow(context.Logger);
+                _window = new ClipboardPanelWindow(context.Logger, _fileIcons!.LoadAsync);
                 _presenter = new PanelPresenter(
                     _history!, () => _settings, context.Clipboard, context.Input, context.Overlay,
                     _window, new WindowsWindowFocus(), new ScreenPlacement(), context.Logger);

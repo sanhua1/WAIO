@@ -4,17 +4,67 @@ using Waio.Kit.Services;
 
 namespace Waio.Feature.Clipboard.Domain;
 
-/// <summary>条目类型,决定列表怎么显示。</summary>
+/// <summary>
+/// 条目类型(归为三类:文本、图片、文件)。
+/// 保留 Image=2、Files=3 的数值以兼容已有数据库里的旧记录(原 1=富文本,打开库时自动归入 Text)。
+/// </summary>
 public enum ClipKind
 {
+    Text = 0,
+    Image = 2,
+    Files = 3,
+}
+
+/// <summary>面板顶部的类型筛选标签,顺序即 Tab 键循环顺序。</summary>
+public enum ClipFilter
+{
+    All,
     Text,
-    RichText,
     Image,
     Files,
 }
 
+internal static class ClipFilters
+{
+    public static readonly IReadOnlyList<ClipFilter> Ordered =
+        [ClipFilter.All, ClipFilter.Text, ClipFilter.Image, ClipFilter.Files];
+
+    public static string Title(this ClipFilter filter) => filter switch
+    {
+        ClipFilter.Text => "文本",
+        ClipFilter.Image => "图片",
+        ClipFilter.Files => "文件",
+        _ => "全部",
+    };
+
+    public static ClipKind? ToKind(this ClipFilter filter) => filter switch
+    {
+        ClipFilter.Text => ClipKind.Text,
+        ClipFilter.Image => ClipKind.Image,
+        ClipFilter.Files => ClipKind.Files,
+        _ => null,
+    };
+
+    public static ClipFilter Cycle(this ClipFilter current, bool forward)
+    {
+        var index = 0;
+        for (var i = 0; i < Ordered.Count; i++)
+        {
+            if (Ordered[i] == current)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        var next = (index + (forward ? 1 : -1) + Ordered.Count) % Ordered.Count;
+        return Ordered[next];
+    }
+}
+
 /// <summary>一条历史记录的元数据(列表显示用,不含完整数据)。</summary>
-/// <param name="HasImage">带图片数据(纯图片,或 PixPin 这类同时给出文件和图片的复制)——列表据此显示缩略图。</param>
+/// <param name="HasImage">带图片数据(纯图片,或同时给出文件和图片的截图复制)——列表据此显示缩略图。</param>
+/// <param name="FirstFile">文件条目的首个文件路径,用于显示对应的文件类型图标;非文件条目或超长列表存成 blob 时为 null。</param>
 internal sealed record ClipItem(
     long Id,
     ClipKind Kind,
@@ -24,7 +74,8 @@ internal sealed record ClipItem(
     DateTimeOffset LastUsedAt,
     long ByteSize,
     bool IsPinned,
-    bool HasImage = false);
+    bool HasImage = false,
+    string? FirstFile = null);
 
 /// <summary>文本相关的纯函数(参考 MAIO 的 ClipText)。</summary>
 internal static class ClipText
@@ -71,7 +122,7 @@ internal static class ClipContents
 
         if (!string.IsNullOrEmpty(content.Text))
         {
-            return content.Rtf is { Length: > 0 } || content.Html is { Length: > 0 } ? ClipKind.RichText : ClipKind.Text;
+            return ClipKind.Text;
         }
 
         return content.Image is { Length: > 0 } ? ClipKind.Image : ClipKind.Text;

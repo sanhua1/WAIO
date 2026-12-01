@@ -29,10 +29,11 @@ internal sealed partial class LauncherWindow : Window, ILauncherView
     private LauncherRow? _selectedRow;
     private readonly List<int> _rowOfItem = [];
 
-    public LauncherWindow(ILogger logger, Func<string, int, Task<IconPixels?>> loadIcon)
+    public LauncherWindow(ILogger logger, Func<string, int, Task<IconPixels?>> loadIcon, Func<string, Task<string?>> resolveLink)
     {
         _logger = logger;
         _loadIcon = loadIcon;
+        _resolveLink = resolveLink;
         InitializeComponent();
         WindowChrome.MakeOverlay(this, activatable: true);
         WindowChrome.MakePopupSurface(this, dark: Glass.IsDark());

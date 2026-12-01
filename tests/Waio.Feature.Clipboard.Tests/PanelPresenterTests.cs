@@ -26,6 +26,8 @@ public sealed class PanelPresenterTests : IDisposable
 
         public string[] Rendered { get; private set; } = [];
 
+        public ClipFilter Filter { get; private set; } = ClipFilter.All;
+
         public int SelectedIndex { get; private set; }
 
         public string Query { get; private set; } = "";
@@ -41,6 +43,7 @@ public sealed class PanelPresenterTests : IDisposable
         public void Render(PickerState state)
         {
             Rendered = [.. state.Items.Select(i => i.Summary)];
+            Filter = state.Filter;
             SelectedIndex = state.SelectedIndex;
         }
 
@@ -719,6 +722,81 @@ public sealed class PanelPresenterTests : IDisposable
         await _presenter.NotifyHistoryChangedAsync();
 
         Assert.Same(rendered, _view.Rendered);
+    }
+
+    // ---- 类型标签与 Tab 切换 ----
+
+    [Fact]
+    public async Task Tab循环切换_全部_文本_图片_文件_ShiftTab反向()
+    {
+        Add("hello");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _history.Record(new ClipboardChange(new ClipboardContent { Image = [1, 2, 3] }, "paint"));
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _history.Record(new ClipboardChange(ClipboardContent.FromFiles([@"C:\a.pdf"]), "explorer"));
+        await _presenter.ShowAsync();
+
+        Assert.Equal(ClipFilter.All, _view.Filter);
+        Assert.Equal(3, _view.Rendered.Length);
+
+        await Press(PanelKey.Tab);
+        Assert.Equal(ClipFilter.Text, _view.Filter);
+        Assert.Equal(["hello"], _view.Rendered);
+
+        await Press(PanelKey.Tab);
+        Assert.Equal(ClipFilter.Image, _view.Filter);
+        Assert.Equal(["图片"], _view.Rendered);
+
+        await Press(PanelKey.Tab);
+        Assert.Equal(ClipFilter.Files, _view.Filter);
+        Assert.Equal(["a.pdf"], _view.Rendered);
+
+        await Press(PanelKey.Tab);
+        Assert.Equal(ClipFilter.All, _view.Filter);
+        Assert.Equal(3, _view.Rendered.Length);
+
+        await Press(PanelKey.Tab, shift: true);
+        Assert.Equal(ClipFilter.Files, _view.Filter);
+        Assert.Equal(["a.pdf"], _view.Rendered);
+    }
+
+    [Fact]
+    public async Task 切换类型时关闭预览_重新打开面板重置为全部()
+    {
+        Add("hello");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _history.Record(new ClipboardChange(ClipboardContent.FromFiles([@"C:\a.pdf"]), "explorer"));
+        await _presenter.ShowAsync();
+        await Press(PanelKey.Space);
+        Assert.True(_view.PreviewOpen);
+
+        await _presenter.SelectFilterAsync(ClipFilter.Text);
+        Assert.False(_view.PreviewOpen);
+        Assert.Equal(ClipFilter.Text, _view.Filter);
+        Assert.Equal(["hello"], _view.Rendered);
+
+        _presenter.Hide();
+        await _presenter.ShowAsync();
+        Assert.Equal(ClipFilter.All, _view.Filter);
+        Assert.Equal(2, _view.Rendered.Length);
+    }
+
+    [Fact]
+    public async Task 搜索框里按Tab_保留搜索词并按类型过滤()
+    {
+        Add("report notes");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _history.Record(new ClipboardChange(ClipboardContent.FromFiles([@"C:\docs\report.docx"]), "explorer"));
+        await _presenter.ShowAsync();
+        await Press(PanelKey.F, ctrl: true);
+        await _presenter.OnQueryChangedAsync("report");
+        Assert.Equal(2, _view.Rendered.Length);
+
+        await Press(PanelKey.Tab); // 全部 → 文本
+        Assert.Equal(["report notes"], _view.Rendered);
+
+        await _presenter.SelectFilterAsync(ClipFilter.Files);
+        Assert.Equal(["report.docx"], _view.Rendered);
     }
 }
 

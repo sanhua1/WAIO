@@ -144,7 +144,7 @@ public sealed partial class LauncherFeature(IFeatureContext context) : IFeature
             return _presenter;
         }
 
-        _window = new LauncherWindow(context.Logger, LoadIconAsync);
+        _window = new LauncherWindow(context.Logger, LoadIconAsync, ResolveLinkAsync);
         _presenter = new LauncherPresenter(
             _state, () => _settings, _window, new WindowsPanelSystem(), context.Launcher, context.Clipboard,
             context.Overlay, book => _usageStore?.SaveInBackground(book), context.Logger, new IndexFileSearch(() => _fileIndex),
@@ -157,6 +157,9 @@ public sealed partial class LauncherFeature(IFeatureContext context) : IFeature
 
     private Task<IconPixels?> LoadIconAsync(string parsingName, int size) =>
         _shell?.RunAsync(() => AppIcons.Load(parsingName, size)) ?? Task.FromResult<IconPixels?>(null);
+
+    private Task<string?> ResolveLinkAsync(string lnkPath) =>
+        _shell?.RunAsync(() => ShellNative.ResolveLinkTarget(lnkPath)) ?? Task.FromResult<string?>(null);
 
     /// <summary>在 STA 后台线程扫描应用目录,完成后在 UI 线程替换列表。同一时间只扫一次。</summary>
     private void Rescan()

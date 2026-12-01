@@ -16,9 +16,20 @@ internal sealed class PickerState
     /// <summary>条目集合每变一次(替换、删除)加一。视图据此判断只需移动选中,还是要重建整个列表。</summary>
     public int Version { get; private set; }
 
+    public ClipFilter Filter { get; private set; } = ClipFilter.All;
+
     public int SelectedIndex { get; private set; }
 
     public ClipItem? Selected => SelectedIndex >= 0 && SelectedIndex < _items.Count ? _items[SelectedIndex] : null;
+
+    public void SetFilter(ClipFilter filter)
+    {
+        if (Filter != filter)
+        {
+            Filter = filter;
+            Version++;
+        }
+    }
 
     public static List<ClipItem> Arrange(IEnumerable<ClipItem> items)
     {
