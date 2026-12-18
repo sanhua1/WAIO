@@ -108,13 +108,13 @@ public class SelectionAndFeatureTests
     }
 
     [Fact]
-    public void 设置文件里没有的字段_用默认值_服务列表为默认三个免费源加关闭的DeepSeek()
+    public void 设置文件里没有的字段_用默认值_服务列表为默认两个免费源加关闭的DeepSeek()
     {
         var ctx = new FakeFeatureContext("translate");
 
         var settings = new TranslateFeature(ctx).LoadSettings();
 
-        Assert.Equal(["google", "bing", "transmart", "deepseek"], settings.Services.Select(s => s.Id));
+        Assert.Equal(["google", "bing", "deepseek"], settings.Services.Select(s => s.Id));
         Assert.Equal(HotkeyBehavior.Smart, settings.HotkeyBehavior);
     }
 }

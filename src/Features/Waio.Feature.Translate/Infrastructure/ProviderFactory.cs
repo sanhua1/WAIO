@@ -40,7 +40,6 @@ internal sealed class ProviderFactory(ISecretStore secrets) : IDisposable
     {
         ProviderKind.Google => new GoogleProvider(config.Option("baseURL"), HttpTool),
         ProviderKind.Bing => new BingProvider(_bing),
-        ProviderKind.Transmart => new TransmartProvider(HttpTool),
         ProviderKind.OpenAICompatible => new OpenAICompatibleProvider(
             config.Option("baseURL"), config.Option("model"), secrets.Get(config.SecretKey("apiKey")),
             new PromptTemplate(config.Option("systemPrompt"), config.Option("userPrompt")), HttpTool),

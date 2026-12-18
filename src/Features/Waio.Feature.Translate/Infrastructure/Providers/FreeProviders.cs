@@ -102,38 +102,3 @@ internal sealed class GoogleProvider(string baseUrl, Http http) : ITranslationPr
         _ => language.Code(),
     };
 }
-
-// 参考:MAIO Infrastructure/Providers/TransmartProvider.swift(其参考 pot-desktop src/services/translate/transmart)
-/// <summary>腾讯交互翻译(transmart.qq.com,免费、无需 Key、国内直连)。</summary>
-internal sealed class TransmartProvider(Http http) : ITranslationProvider
-{
-    public async Task<TranslationResult> TranslateAsync(TranslationRequest request, Action<string> onPartial, CancellationToken cancellationToken)
-    {
-        var target = Code(request.Target) is { } t && t != "auto" ? t : throw TranslationException.Unsupported(request.Target);
-        var body = new Dictionary<string, object>
-        {
-            ["header"] = new Dictionary<string, string> { ["fn"] = "auto_translation", ["client_key"] = "browser-chrome-130.0.0-Windows-waio" },
-            ["type"] = "plain",
-            ["model_category"] = "normal",
-            ["source"] = new Dictionary<string, object> { ["lang"] = Code(request.Source) ?? "auto", ["text_list"] = new[] { request.Text } },
-            ["target"] = new Dictionary<string, string> { ["lang"] = target },
-        };
-        var data = await http.DataAsync(Http.PostJson(new Uri("https://transmart.qq.com/api/imt"), body), cancellationToken).ConfigureAwait(false);
-        var root = Json.Parse(data);
-        if (Json.Prop(root, "auto_translation") is not { ValueKind: JsonValueKind.Array } lines)
-        {
-            throw new TranslationException(Json.Str(root, "message") ?? "腾讯交互翻译没有返回结果");
-        }
-
-        return new TranslationResult(string.Join("\n", Json.Strings(lines)).Trim());
-    }
-
-    public static string? Code(Language language) => language switch
-    {
-        Language.Auto => "auto",
-        Language.SimplifiedChinese => "zh",
-        Language.TraditionalChinese => "zh-TW",
-        Language.Polish or Language.Dutch or Language.Ukrainian => null,
-        _ => language.Code(),
-    };
-}

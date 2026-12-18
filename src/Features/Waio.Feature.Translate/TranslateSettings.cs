@@ -52,7 +52,7 @@ internal sealed class TranslateSettings
     public TranslateSettings Normalized()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        Services = [.. (Services ?? []).Where(s => s is not null && s.Id.Length > 0 && seen.Add(s.Id))];
+        Services = [.. (Services ?? []).Where(s => s is not null && !s.IsRetired && s.Id.Length > 0 && seen.Add(s.Id))];
         foreach (var service in Services)
         {
             service.Options ??= [];

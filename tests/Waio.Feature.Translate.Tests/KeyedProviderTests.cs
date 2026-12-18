@@ -117,7 +117,7 @@ public class KeyedProviderTests
         Func<Language, string?>[] maps =
         [
             BaiduProvider.Code, YoudaoProvider.Code, TencentProvider.Code, AlibabaProvider.Code, VolcengineProvider.Code,
-            CaiyunProvider.Code, NiutransProvider.Code, DeepLProvider.Code, GoogleProvider.Code, BingProvider.Code, TransmartProvider.Code,
+            CaiyunProvider.Code, NiutransProvider.Code, DeepLProvider.Code, GoogleProvider.Code, BingProvider.Code,
         ];
         Assert.All(maps, map =>
         {

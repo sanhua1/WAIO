@@ -14,12 +14,26 @@ internal sealed class ServiceConfig
     [JsonIgnore]
     internal ProviderKind Kind { get; set; }
 
-    /// <summary>序列化用(JSON 里是 "kind": "google");不认识的类型当作 Google。</summary>
+    // 已下线的翻译源(腾讯交互翻译 2026-11-24 停服):读取旧配置时丢弃,避免回退成 Google
+    [JsonIgnore]
+    internal bool IsRetired { get; private set; }
+
+    /// <summary>序列化用(JSON 里是 "kind": "google");已下线类型标记丢弃,其他不认识的类型当作 Google。</summary>
     [JsonPropertyName("kind")]
     public string KindName
     {
         get => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(Kind.ToString());
-        set => Kind = Enum.TryParse<ProviderKind>(value, ignoreCase: true, out var kind) ? kind : ProviderKind.Google;
+        set
+        {
+            if (string.Equals(value, "transmart", StringComparison.OrdinalIgnoreCase))
+            {
+                IsRetired = true;
+                return;
+            }
+
+            IsRetired = false;
+            Kind = Enum.TryParse<ProviderKind>(value, ignoreCase: true, out var kind) ? kind : ProviderKind.Google;
+        }
     }
 
     public string Name { get; set; } = "";
@@ -44,14 +58,13 @@ internal sealed class ServiceConfig
         new() { Id = id, Kind = kind, Name = kind.Spec().DisplayName, IsEnabled = isEnabled };
 
     /// <summary>
-    /// 出厂配置(MAIO):三个免费源默认启用;DeepSeek 需要 Key,默认关闭。
-    /// (MAIO 还有默认关闭的 Apple 翻译,Windows 上没有。)
+    /// 出厂配置:两个免费源默认启用;DeepSeek 需要 Key,默认关闭。
+    /// (MAIO 的腾讯交互翻译已于 2026-11-24 停服下线;Apple 翻译在 Windows 上没有。)
     /// </summary>
     internal static List<ServiceConfig> Defaults() =>
     [
         Make(ProviderKind.Google, "google"),
         Make(ProviderKind.Bing, "bing"),
-        Make(ProviderKind.Transmart, "transmart"),
         LlmPreset.DeepSeek.MakeConfig("deepseek", isEnabled: false),
     ];
 

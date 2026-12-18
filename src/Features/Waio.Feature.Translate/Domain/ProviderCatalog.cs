@@ -8,7 +8,6 @@ internal enum ProviderKind
 {
     Google,
     Bing,
-    Transmart,
     OpenAICompatible,
     DeepL,
     Baidu,
@@ -72,7 +71,6 @@ internal static class ProviderCatalog
             Fields: [new("baseURL", "服务地址", Placeholder: "https://translate.googleapis.com",
                 DefaultValue: "https://translate.googleapis.com", IsRequired: false)]),
         ProviderKind.Bing => new("必应翻译", "B", ProviderCost.Free, "免费,国内可直连。使用必应网页翻译器的接口。"),
-        ProviderKind.Transmart => new("腾讯交互翻译", "T", ProviderCost.Free, "免费,国内可直连(transmart.qq.com)。"),
         ProviderKind.OpenAICompatible => OpenAISpec,
         ProviderKind.DeepL => new("DeepL", "D", ProviderCost.FreeQuota,
             "免费版 API 每月 50 万字符。Key 以 :fx 结尾时自动使用免费版地址。也可以填 DeepLX 地址。",

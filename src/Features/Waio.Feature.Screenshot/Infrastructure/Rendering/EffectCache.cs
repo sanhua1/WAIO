@@ -58,7 +58,8 @@ internal sealed class EffectCache : IDisposable
     internal sealed record Result(CanvasBitmap Image, RectD Rect);
 
     /// <summary>
-    /// 马赛克:每块取平均色,不保留原始像素,不可还原(MAIO:缩小再用最近邻放大)。
+    /// 马赛克:每块取平均色,缩小再用最近邻放大(MAIO)。
+    /// 平均的不是选区里的原图,而是 <see cref="Decoy"/> 画的诱饵图(ADR-0035):结果和原来的内容无关,字典比对也认不出来。
     /// 块数 = 区域像素数 ÷ 块大小 向上取整;每个像素按比例落到某一块,画的时候最近邻放大回去,两边对应关系完全一致。
     /// </summary>
     public Result? Mosaic(ICanvasResourceCreator device, RectD rect, double block, EffectSource source) =>
@@ -73,12 +74,16 @@ internal sealed class EffectCache : IDisposable
             var blockPixels = Math.Max(2, block * source.Zoom);
             var columns = Math.Max(1, (int)Math.Ceiling(pixels.Width / blockPixels));
             var rows = Math.Max(1, (int)Math.Ceiling(pixels.Height / blockPixels));
-            var small = Average(source.Image, pixels, columns, rows);
+            var decoy = Decoy.Render(device, source.Image, pixels, source.Scale * source.Zoom, blockPixels);
+            var small = Average(decoy, new PxRect(0, 0, decoy.Width, decoy.Height), columns, rows);
             var bitmap = CanvasBitmap.CreateFromBytes(device, small, columns, rows, DirectXPixelFormat.B8G8R8A8UIntNormalized, 96);
             return new Result(bitmap, source.GlobalRect(pixels));
         });
 
-    /// <summary>高斯模糊(MAIO:CoreImage,边缘外延后再模糊,再裁回原区域)。<paramref name="radius"/> 是像素。</summary>
+    /// <summary>
+    /// 高斯模糊(MAIO:CoreImage,边缘外延后再模糊,再裁回原区域)。<paramref name="radius"/> 是像素。
+    /// 和马赛克一样,模糊的是诱饵图而不是原图(ADR-0035):小半径的模糊本来可以去卷积部分还原。
+    /// </summary>
     public Result? Blur(ICanvasResourceCreator device, RectD rect, double radius, EffectSource source) =>
         Cached((1, rect, radius), () =>
         {
@@ -88,7 +93,7 @@ internal sealed class EffectCache : IDisposable
                 return null;
             }
 
-            var crop = source.Image.Crop(pixels);
+            var crop = Decoy.Render(device, source.Image, pixels, source.Scale * source.Zoom);
             using var input = CanvasBitmap.CreateFromBytes(device, crop.Pixels, crop.Width, crop.Height, DirectXPixelFormat.B8G8R8A8UIntNormalized, 96);
             using var border = new BorderEffect { Source = input, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
             using var blur = new GaussianBlurEffect { Source = border, BlurAmount = (float)(radius * source.Zoom), BorderMode = EffectBorderMode.Hard };

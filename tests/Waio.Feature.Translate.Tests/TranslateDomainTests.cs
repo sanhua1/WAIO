@@ -107,10 +107,30 @@ public class TranslateDomainTests
     // ---- 翻译源配置 ----
 
     [Fact]
-    public void 出厂配置_只启用三个免费源()
+    public void 出厂配置_只启用两个免费源()
     {
-        Assert.Equal([ProviderKind.Google, ProviderKind.Bing, ProviderKind.Transmart],
+        Assert.Equal([ProviderKind.Google, ProviderKind.Bing],
             ServiceConfig.Defaults().Where(s => s.IsEnabled).Select(s => s.Kind));
+    }
+
+    [Fact]
+    public void 设置_已下线的腾讯交互翻译配置被忽略_不会回退成Google()
+    {
+        var json = """
+            {
+              "services": [
+                { "id": "google", "kind": "google", "name": "Google 翻译", "isEnabled": true },
+                { "id": "transmart", "kind": "transmart", "name": "腾讯交互翻译", "isEnabled": true },
+                { "id": "bing", "kind": "bing", "name": "必应翻译", "isEnabled": true }
+              ]
+            }
+            """;
+
+        var settings = System.Text.Json.JsonSerializer.Deserialize<TranslateSettings>(
+            json, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!.Normalized();
+
+        Assert.Equal(["google", "bing"], settings.Services.Select(s => s.Id));
+        Assert.Equal([ProviderKind.Google, ProviderKind.Bing], settings.Services.Select(s => s.Kind));
     }
 
     [Fact]
